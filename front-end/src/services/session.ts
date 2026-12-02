@@ -1,4 +1,5 @@
 import { readonly, shallowRef } from 'vue'
+import { request, RequestError } from '../utils/request'
 
 export interface SessionUser {
   id: number
@@ -18,25 +19,23 @@ function isSessionUser(value: unknown): value is SessionUser {
 }
 
 async function sessionRequest(endpoint: string, method: 'GET' | 'POST') {
-  const controller = new AbortController()
-  const timeout = window.setTimeout(() => controller.abort(), 15_000)
   try {
-    const response = await fetch(endpoint, {
-      method, credentials: 'include', cache: 'no-store',
-      headers: { Accept: 'application/json' }, signal: controller.signal,
+    const data = await request({
+      url: endpoint, method,
+      headers: { 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' },
     })
-    if (response.status === 401) { user.value = null; return null }
-    if (!response.ok) throw new SessionError('账户服务暂时不可用，请稍后重试。')
-    const data: unknown = await response.json().catch(() => null)
     if (!data || typeof data !== 'object' || !('success' in data) || data.success !== true) {
       throw new SessionError('未能确认账户状态，请稍后重试。')
     }
     return data
   } catch (error) {
     if (error instanceof SessionError) throw error
-    throw new SessionError(controller.signal.aborted ? '账户请求超时，请稍后重试。' : '无法连接账户服务，请检查网络后重试。')
-  } finally {
-    window.clearTimeout(timeout)
+    if (error instanceof RequestError) {
+      if (error.status === 401) { user.value = null; return null }
+      if (error.status) throw new SessionError('账户服务暂时不可用，请稍后重试。')
+      if (error.kind === 'timeout') throw new SessionError('账户请求超时，请稍后重试。')
+    }
+    throw new SessionError('无法连接账户服务，请检查网络后重试。')
   }
 }
 

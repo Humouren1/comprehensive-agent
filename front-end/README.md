@@ -8,13 +8,33 @@ npm run dev
 npm run build
 ```
 
+## Axios 请求封装
+
+所有 API 请求统一通过 `src/utils/request.ts` 发出。共享 Axios 实例 `http` 配置了 15 秒超时、`withCredentials: true` 和 `Accept: application/json` 请求头；`request<T>()` 返回响应正文，支持 Axios 的 `params`、`data`、`headers`、`signal` 等配置。具体字段与 `success` 仍由业务服务校验。
+
+默认使用同源接口和现有 Vite `/api` 代理。需要独立 API 域名时，在 `.env.local` 中设置 `VITE_API_BASE_URL=https://api.example.com`；现有接口路径已经包含 `/api`，基础地址不要再次添加 `/api`。原有 `VITE_AUTH_*_URL` 配置继续有效，完整 URL 会覆盖基础地址。
+
+```ts
+import { request } from './utils/request'
+
+const result = await request<{ success: boolean }>({
+  url: '/api/example',
+  method: 'GET',
+  params: { page: 1 },
+})
+```
+
+响应拦截器将 HTTP、超时、网络和取消请求统一为 `RequestError`，通过 `kind`、`status`、`code` 区分。拦截器不自动跳转或弹出消息；服务保留各自的业务错误提示，路由守卫负责会话失效后的跳转。POST 请求不自动重试。
+
+运行 `npm run test:requests` 可使用临时本地 HTTP 服务验证请求序列化、错误提示、超时、会话恢复和退出行为，不连接实际后端或数据库。实现依据 [Axios 请求配置](https://axios.rest/pages/advanced/request-config) 和 [响应拦截器](https://axios.rest/pages/advanced/interceptors)。
+
 ## 登录服务接入
 
 后端位于相邻的 `back-end` 目录，使用 Python + FastAPI + MySQL。先按照后端 README 初始化数据库，并在 8000 端口启动服务。账户可以通过 `/register` 页面注册，也可以通过后端管理命令创建。
 
 默认接口为 `/api/auth/login`，Vite 开发服务固定使用 5173 端口，将 `/api` 代理到 `http://127.0.0.1:8000`，无需另填环境变量。更新配置后请重启开发服务。如果需要自定义接口，将 `.env.example` 复制为 `.env.local` 并填写 `VITE_AUTH_LOGIN_URL`。生产部署需配置同源 `/api` 反向代理，或在构建时提供自定义接口环境变量。
 
-- 请求：`POST` JSON `{ "email": "user@example.com", "password": "…" }`，使用 `credentials: include`。
+- 请求：`POST` JSON `{ "email": "user@example.com", "password": "…" }`，使用 Axios 的 `withCredentials: true`。
 - 成功：服务端设置安全的 HttpOnly 会话 Cookie，并返回 JSON `{ "success": true }`。前端仅在收到这个明确结果时显示成功。
 - 失败：`401` / `403` 显示凭据错误，`422` 显示参数格式错误，`429` 提示稍后重试，其他错误显示服务异常。请求在 15 秒后超时。
 - 推荐同源 `/api/auth/login`，由服务端或反向代理提供；使用跨域接口时，后端需要正确配置凭据 CORS 与 Cookie。
@@ -65,6 +85,8 @@ npm run build
 
 ## 主要文件
 
+- `src/utils/request.ts`：共享 Axios 实例、响应解包和统一传输错误。
+- `tests/requests.test.mjs`：请求与账户服务回归测试。
 - `src/router/index.ts`：路由表、标题更新与滚动行为。
 - `src/layouts/WorkspaceLayout.vue`：Ant Design Vue 后台布局、面包屑、账户菜单与移动端抽屉。
 - `src/components/WorkspaceNavigation.vue`：首页、系统管理与子菜单。
