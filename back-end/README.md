@@ -81,15 +81,50 @@ Swagger 的 POST 调试若发送 Origin，需要将其完整来源如 `http://12
 生产环境需要将同源 `/api` 反向代理到后端；Vite 的开发代理不包含在构建产物中。
 默认连接使用用户提供的 MySQL 账户，生产环境可在 `.env` 切换为只具有所需数据库权限的专用账户。
 
+## AI 助手与对话历史
+
+接口遵循前端 README 的聊天契约，全部使用现有 HttpOnly 会话鉴权：
+
+| 方法与路径 | 功能 |
+| --- | --- |
+| `GET /api/ai/conversations` | 当前账号的历史对话，支持 `limit`（默认 20，1–100）和 `cursor` |
+| `POST /api/ai/conversations` | 原子创建对话及首轮两条消息 |
+| `GET /api/ai/conversations/{id}/messages` | 最近消息或更早消息，支持 `limit`（默认 50，1–100）和 `before` |
+| `POST /api/ai/conversations/{id}/messages` | 原子追加一轮用户消息和助手回复 |
+
+两种 POST 请求均为 `{ "request_id": "UUID", "content": "用户消息" }`。内容去除首尾空白、保留内部换行，最多 4000 个 UTF-16 单元；拒绝客户端提交的 `user_id`、`role` 等额外字段。
+
+成功统一返回 `{ "success": true, "data": ... }`，写入返回 201，幂等重放返回 200。发送响应只包含本轮两条消息和最新对话摘要；所有聊天 ID 为字符串，时间为 ISO 8601 UTC（微秒精度、Z 后缀）。标题固定为首条消息前 24 个 Unicode 字符，摘要取最新用户消息前 80 个字符。
+
+本阶段助手固定回复“模型暂未接入”，不需要模型密钥，也不会向第三方发送消息。
+
+### 初始化与前端接入
+
+在后端虚拟环境中执行 `python manage.py init-db`，为现有数据库添加 `ai_conversations` 和 `ai_messages` 表。初始化可重复执行，不重建已有表或清空数据。然后启动后端，在前端 `.env.local` 配置 `VITE_CHAT_STORAGE_MODE=api` 并重启 Vite。页面会显示“账号历史”；原浏览器本地预览记录不会自动导入。
+
+### 一致性、权限与错误
+
+- InnoDB + utf8mb4，时间通过 `UTC_TIMESTAMP(6)` 写入，用户外键为与 `use_data.id` 一致的 INT。
+- 创建请求通过 `(user_id, creation_request_id)` 唯一键和无副作用的重复键更新取得对话行锁；追加时先按所属用户锁定对话行。两条消息、数量和摘要在同一个事务内提交，发生异常全部回滚。
+- `(conversation_id, request_id, role)` 唯一索引保证每轮最多一条用户消息和一条助手回复。重复请求返回原消息 ID，重放不改变更新时间、数量或历史顺序。请求 ID 相同、内容不同返回 409。
+- 历史按 `(updated_at DESC, id DESC)` 键集分页；消息按递增 ID 排序，每页从较新的消息向前读取，页内升序。游标是包含版本、账号及边界的编码数据，不作为授权凭据；每次查询独立检查账号归属。
+- 访问不存在或其他账号的对话统一返回 404；未登录 401；字段、游标、分页参数无效 422；过于频繁 429；数据库不可用 503；其他保存异常 500。聊天错误正文为 `{ "detail": "说明" }`，不暴露消息正文或数据库错误详情；响应使用 `Cache-Control: no-store`。
+- 默认每个账号每 60 秒最多 60 次发送请求（重试也计数），通过 `CHAT_MAX_ATTEMPTS` 和 `CHAT_WINDOW_SECONDS` 调整。限流为单进程内存实现，重启清空；多实例需共享限流存储。
+- 将来接入真实模型时需要另行实现生成状态和流式输出，不能在整个模型请求期间持有当前事务锁。
+
+实现文件：`app/chat.py`（路由）、`app/chat_models.py`（校验与游标）、`app/chat_repository.py`（事务与查询）、`sql/chat_schema.sql`（建表）。
+
+聊天数据库验证：`RUN_MYSQL_TESTS=1 python -m pytest tests/test_chat_mysql.py -q`。普通集成测试回滚；并发测试临时创建独立随机账户，结束后仅清理该测试账户及其聊天记录。测试覆盖并发重放、冲突、连续写入、失败回滚、账号隔离、分页和重新登录后的历史读取。
+
 ## 验证
 
 ```bash
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
-RUN_MYSQL_TESTS=1 python -m pytest tests/test_mysql.py -q
+RUN_MYSQL_TESTS=1 python -m pytest tests/test_mysql.py tests/test_chat_mysql.py -q
 ```
 
 默认测试覆盖注册、重复邮箱、输入校验、登录、无效凭据、会话过期与撤销、独立限流、Cookie 属性、来源校验以及数据库异常。
-MySQL 集成测试需要先初始化表；测试账户与会话在事务结束时回滚，不留下可登录的测试账户。
+MySQL 集成测试需要先初始化表；普通测试使用事务回滚，聊天并发测试按上节说明清理专用测试数据，不留下可登录的测试账户。
 
 参考：[FastAPI 密码哈希](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)、[PyMySQL 参数化查询](https://pymysql.readthedocs.io/en/latest/user/examples.html)。

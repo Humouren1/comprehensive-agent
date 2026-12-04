@@ -30,6 +30,12 @@ const router = createRouter({
         },
         { path: 'system', redirect: '/system/users' },
         {
+          path: 'assistant',
+          name: 'ai-assistant',
+          component: () => import('../views/AiAssistantView.vue'),
+          meta: { title: 'AI 助手', eyebrow: 'AI ASSISTANT' },
+        },
+        {
           path: 'system/users',
           name: 'user-management',
           component: () => import('../views/system/UserManagementView.vue'),

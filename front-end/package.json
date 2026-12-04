@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "test:requests": "node --test tests/requests.test.mjs",
+    "test:assistant": "node --test tests/assistant.test.mjs",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview"
   },

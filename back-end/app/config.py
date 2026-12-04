@@ -29,10 +29,12 @@ class Settings:
     register_max_attempts: int = field(default_factory=lambda: int(os.getenv("REGISTER_MAX_ATTEMPTS", "5")))
     register_window: int = field(default_factory=lambda: int(os.getenv("REGISTER_WINDOW_SECONDS", "300")))
     cookie_name: str = "agent_session"
+    chat_max_attempts: int = field(default_factory=lambda: int(os.getenv("CHAT_MAX_ATTEMPTS", "60")))
+    chat_window: int = field(default_factory=lambda: int(os.getenv("CHAT_WINDOW_SECONDS", "60")))
 
     def __post_init__(self):
         if min(self.session_ttl, self.login_max_attempts, self.login_window,
-               self.register_max_attempts, self.register_window) <= 0:
+               self.register_max_attempts, self.register_window, self.chat_max_attempts, self.chat_window) <= 0:
             raise ValueError("Session and rate-limit settings must be positive")
         if "*" in self.allowed_origins:
             raise ValueError("ALLOWED_ORIGINS must contain explicit origins")

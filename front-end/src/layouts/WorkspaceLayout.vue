@@ -93,10 +93,14 @@ async function signOut() {
         <ALayoutContent id="workspace-content" class="workspace-content" tabindex="-1">
           <AAlert v-if="logoutError" type="error" show-icon :message="logoutError" closable class="workspace-alert" @close="logoutError = ''" />
           <div class="workspace-page-heading">
-            <div><span class="page-eyebrow">{{ route.name === 'home' ? 'OVERVIEW' : 'SYSTEM MANAGEMENT' }}</span><h1>{{ route.meta.title }}</h1><p v-if="route.name === 'home'">欢迎回到你的智能协作空间。</p></div>
+            <div><span class="page-eyebrow">{{ route.meta.eyebrow || (route.name === 'home' ? 'OVERVIEW' : 'SYSTEM MANAGEMENT') }}</span><h1>{{ route.meta.title }}</h1><p v-if="route.name === 'home'">欢迎回到你的智能协作空间。</p></div>
             <span v-if="route.name === 'home'" class="workspace-date">{{ today }}</span>
           </div>
-          <RouterView />
+          <RouterView v-slot="{ Component }">
+            <KeepAlive include="AiAssistantView">
+              <component :is="Component" />
+            </KeepAlive>
+          </RouterView>
         </ALayoutContent>
         <footer class="workspace-footer"><span>© {{ year }} Agent Workspace</span><span>灵感与智能，在此相遇。</span></footer>
       </ALayout>

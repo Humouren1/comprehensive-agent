@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.chat import create_chat_router
 from app.database import AuthRepository, get_repository
 from app.schemas import AuthResponse, LoginRequest, RegisterRequest, SuccessResponse, UserResponse
 from app.security import LoginLimiter, dummy_hash, hash_password, token_digest, verify_password
@@ -20,7 +21,7 @@ app.add_middleware(
     allow_origins=list(settings.allowed_origins),
     allow_credentials=True,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_headers=["Content-Type", "Accept", "Cache-Control"],
 )
 
 limiter = LoginLimiter(settings.login_max_attempts, settings.login_window)
@@ -31,13 +32,16 @@ Repository = Annotated[AuthRepository, Depends(get_repository)]
 @app.middleware("http")
 async def prevent_auth_caching(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/auth/"):
+    if request.url.path.startswith(("/api/auth/", "/api/ai/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
 @app.exception_handler(HTTPException)
 async def http_error(_request: Request, error: HTTPException):
+    if _request.url.path.startswith("/api/ai/"):
+        return JSONResponse(status_code=error.status_code, content={"detail": error.detail},
+                            headers={**(error.headers or {}), "Cache-Control": "no-store"})
     return JSONResponse(
         status_code=error.status_code,
         content={"success": False, "message": error.detail},
@@ -47,6 +51,8 @@ async def http_error(_request: Request, error: HTTPException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, _error: RequestValidationError):
+    if request.url.path.startswith("/api/ai/"):
+        return JSONResponse(status_code=422, content={"detail": "消息、请求 ID 或分页参数无效。"}, headers={"Cache-Control": "no-store"})
     # Never include Pydantic's raw `input` field: it can contain the password.
     message = "请提供有效的邮箱和密码。"
     if request.url.path == "/api/auth/register":
@@ -57,6 +63,8 @@ async def validation_error(request: Request, _error: RequestValidationError):
 @app.exception_handler(pymysql.MySQLError)
 async def database_error(_request: Request, error: pymysql.MySQLError):
     logger.error("Database request failed (%s)", type(error).__name__)
+    if _request.url.path.startswith("/api/ai/"):
+        return JSONResponse(status_code=503, content={"detail": "对话服务暂时不可用，请稍后重试。"}, headers={"Cache-Control": "no-store"})
     return JSONResponse(status_code=503, content={"success": False, "message": "账户服务暂时不可用，请稍后重试。"})
 
 
@@ -82,6 +90,13 @@ def current_user(request: Request, repo: Repository) -> UserResponse:
 def health():
     """Application liveness; this endpoint does not check MySQL readiness."""
     return SuccessResponse()
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, error: Exception):
+    logger.error("Request failed (%s)", type(error).__name__)
+    content = {"detail": "对话保存失败，请稍后重试。"} if request.url.path.startswith("/api/ai/") else {"success": False, "message": "服务暂时不可用。"}
+    return JSONResponse(status_code=500, content=content, headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/auth/login", response_model=AuthResponse, dependencies=[Depends(verify_origin)])
@@ -142,3 +157,6 @@ def logout(request: Request, response: Response, repo: Repository):
         repo.delete_session(token_digest(token))
     response.delete_cookie(settings.cookie_name, path="/api", httponly=True, secure=settings.cookie_secure, samesite="lax")
     return SuccessResponse()
+
+
+app.include_router(create_chat_router(current_user, verify_origin))

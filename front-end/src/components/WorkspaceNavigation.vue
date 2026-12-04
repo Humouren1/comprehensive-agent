@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { Menu as AMenu, MenuItem as AMenuItem, SubMenu as ASubMenu } from 'ant-design-vue'
-import { HomeOutlined, SettingOutlined, TeamOutlined, SafetyCertificateOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
+import { HomeOutlined, SettingOutlined, TeamOutlined, SafetyCertificateOutlined, ThunderboltOutlined, MessageOutlined } from '@ant-design/icons-vue'
 
 const props = withDefaults(defineProps<{ collapsed?: boolean }>(), { collapsed: false })
 const emit = defineEmits<{ navigate: [] }>()
@@ -25,6 +25,7 @@ watch([() => route.name, () => props.collapsed], () => {
     <nav aria-label="主导航">
       <AMenu v-model:open-keys="openKeys" :selected-keys="selectedKeys" mode="inline" theme="dark" class="workspace-menu" :inline-indent="20">
         <AMenuItem key="home"><template #icon><HomeOutlined /></template><RouterLink :to="{ name: 'home' }" @click="emit('navigate')">首页</RouterLink></AMenuItem>
+        <AMenuItem key="ai-assistant"><template #icon><MessageOutlined /></template><RouterLink :to="{ name: 'ai-assistant' }" @click="emit('navigate')">AI 助手</RouterLink></AMenuItem>
         <ASubMenu key="system" title="系统管理"><template #icon><SettingOutlined /></template>
           <AMenuItem key="user-management"><template #icon><TeamOutlined /></template><RouterLink :to="{ name: 'user-management' }" @click="emit('navigate')">用户管理</RouterLink></AMenuItem>
           <AMenuItem key="role-management"><template #icon><SafetyCertificateOutlined /></template><RouterLink :to="{ name: 'role-management' }" @click="emit('navigate')">角色管理</RouterLink></AMenuItem>

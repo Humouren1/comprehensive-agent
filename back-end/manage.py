@@ -38,7 +38,8 @@ def init_db():
                 execute_sql(cursor, "migrate_use_data.sql")
                 print("已为现有空 use_data 表添加登录字段。")
         execute_sql(cursor, "schema.sql")
-    print("数据库结构已就绪：use_data、auth_sessions。")
+        execute_sql(cursor, "chat_schema.sql")
+    print("数据库结构已就绪：use_data、auth_sessions、ai_conversations、ai_messages。")
 
 
 def create_user(email: str, name: str | None):
